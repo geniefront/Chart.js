@@ -1,0 +1,169 @@
+diff --git a/workshop/latency/app.mjs b/workshop/latency/app.mjs
+index 958128fa2e3285a0685e5c6b5c744426879f89f7..0296ce4c0957e26c264e4ae8c8833bde92e90e37 100644
+--- a/workshop/latency/app.mjs
++++ b/workshop/latency/app.mjs
+@@ -1,4 +1,4 @@
+-import {bounds, targetBand} from './band.mjs';
++import {bounds, breaches, targetBand} from './band.mjs';
+ import {samples} from '/samples.mjs';
+ 
+ const form = document.querySelector('#range-form');
+@@ -26,10 +26,48 @@ const chart = new window.Chart(document.querySelector('#latency'), {
+     },
+ });
+ 
++const direction = document.querySelector('#direction');
++const rows = document.querySelector('#breach-rows');
++const breachStatus = document.querySelector('#breach-status');
++const sampleStatus = document.querySelector('#sample-status');
++let currentRange;
++
++function renderBreaches() {
++    const matches = breaches(samples, currentRange);
++    const visible = direction.value === 'All'
++        ? matches
++        : matches.filter((sample) => sample.direction === direction.value);
++
++    rows.replaceChildren();
++    breachStatus.textContent = `Showing ${visible.length} of ${matches.length} breaches.`;
++    sampleStatus.textContent = '';
++    chart.setActiveElements([]);
++    chart.update('none');
++    for (const sample of visible) {
++        const row = rows.insertRow();
++        row.insertCell().textContent = sample.time;
++        row.insertCell().textContent = `${sample.ms} ms`;
++        row.insertCell().textContent = sample.direction;
++
++        const button = document.createElement('button');
++        button.textContent = 'Highlight';
++        button.setAttribute('aria-label', `Highlight ${sample.time}`);
++        button.addEventListener('click', () => {
++            chart.setActiveElements([{datasetIndex: 0, index: sample.index}]);
++            chart.update('none');
++            sampleStatus.textContent = `Selected ${sample.time}, ${sample.ms} ms.`;
++        });
++        row.insertCell().append(button);
++    }
++}
++
++direction.addEventListener('change', renderBreaches);
++
+ function showRange(range) {
+     Object.assign(chart.options.plugins.targetBand, range);
+-    chart.update();
+     status.textContent = `Target range: ${range.low}–${range.high} ms.`;
++    currentRange = range;
++    renderBreaches();
+ }
+ 
+ form.addEventListener('submit', (event) => {
+diff --git a/workshop/latency/band.mjs b/workshop/latency/band.mjs
+index cd1f273e18ff80b69d00c755f85461605229fc45..b7c2c5bcf2be7d839df4ffe410f5fdc650e083c4 100644
+--- a/workshop/latency/band.mjs
++++ b/workshop/latency/band.mjs
+@@ -4,6 +4,17 @@ export function bounds(low, high) {
+         : null;
+ }
+ 
++export function breaches(samples, range) {
++    if (!bounds(range.low, range.high)) return [];
++
++    return samples.flatMap((sample, index) => {
++        if (!Number.isFinite(sample.ms)) return [];
++        if (sample.ms < range.low) return [{...sample, index, direction: 'Below'}];
++        if (sample.ms > range.high) return [{...sample, index, direction: 'Above'}];
++        return [];
++    });
++}
++
+ export const targetBand = {
+     id: 'targetBand',
+     beforeDatasetsDraw(chart, _args, options) {
+diff --git a/workshop/latency/band.test.mjs b/workshop/latency/band.test.mjs
+index af917c721264b83ce990ca3bda503c753cf48cc9..0cb99495f2248f0e7368e33f8da81b2855a5bb70 100644
+--- a/workshop/latency/band.test.mjs
++++ b/workshop/latency/band.test.mjs
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict';
+ import test from 'node:test';
+-import {bounds, targetBand} from './band.mjs';
++import {bounds, breaches, targetBand} from './band.mjs';
+ 
+ test('requires two finite bounds in ascending order', () => {
+     assert.deepEqual(bounds(80, 160), {low: 80, high: 160});
+@@ -28,3 +28,12 @@ test('draws clipped geometry without leaking the canvas style', () => {
+     targetBand.beforeDatasetsDraw(chart, {}, {low: 110, high: 120});
+     assert.deepEqual(calls, []);
+ });
++
++test('uses inclusive bounds and preserves the original sample index', () => {
++    const samples = [70, 80, 160, 200, null].map((ms) => ({ms}));
++    assert.deepEqual(breaches(samples, {low: 80, high: 160}), [
++        {ms: 70, index: 0, direction: 'Below'},
++        {ms: 200, index: 3, direction: 'Above'},
++    ]);
++    assert.deepEqual(breaches(samples, {low: 160, high: 80}), []);
++});
+diff --git a/workshop/latency/browser.spec.mjs b/workshop/latency/browser.spec.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..4bff36f52aad44cca309c6523db5f362374bef46
+--- /dev/null
++++ b/workshop/latency/browser.spec.mjs
+@@ -0,0 +1,29 @@
++import {expect, test} from '../../.workshop/host/node_modules/@playwright/test/index.mjs';
++
++test('reviews breaches and highlights a point from the keyboard', async ({page}) => {
++    await page.goto('/');
++    await expect(page.getByRole('img', {name: 'Response time in milliseconds'})).toBeVisible();
++    await expect(page.locator('#breach-status')).toHaveText('Showing 4 of 4 breaches.');
++    await page.getByLabel('Direction').selectOption('Above');
++    await expect(page.locator('#breach-status')).toHaveText('Showing 3 of 4 breaches.');
++    const button = page.getByRole('button', {name: 'Highlight 09:15'});
++    await button.focus();
++    await page.keyboard.press('Enter');
++    await expect(page.locator('#sample-status')).toHaveText('Selected 09:15, 185 ms.');
++    expect(await page.locator('canvas').evaluate(
++        (canvas) => window.Chart.getChart(canvas).getActiveElements()[0].index,
++    )).toBe(3);
++});
++
++test('keeps the previous table when target input is invalid', async ({page}) => {
++    await page.goto('/');
++    await page.getByLabel('Upper target (ms)').fill('60');
++    await page.getByRole('button', {name: 'Apply targets'}).click();
++    await expect(page.locator('#range-status')).toHaveText(
++        'Enter a lower target that is below the upper target.',
++    );
++    await expect(page.locator('#breach-status')).toHaveText('Showing 4 of 4 breaches.');
++    await page.getByLabel('Upper target (ms)').fill('200');
++    await page.getByRole('button', {name: 'Apply targets'}).click();
++    await expect(page.locator('#breach-status')).toHaveText('Showing 2 of 2 breaches.');
++});
+diff --git a/workshop/latency/index.html b/workshop/latency/index.html
+index e472da3b879cb7feb4124791dad062a7ee055f5e..8e9e99df326677b9a4d8883052032951eb0f1cee 100644
+--- a/workshop/latency/index.html
++++ b/workshop/latency/index.html
+@@ -14,6 +14,22 @@
+   </form>
+   <p id="range-status" role="status"></p>
+   <div class="plot"><canvas id="latency" aria-label="Response time in milliseconds" role="img"></canvas></div>
++
++  <section aria-labelledby="breach-title">
++    <h2 id="breach-title">Out-of-range samples</h2>
++    <label for="direction">Direction</label>
++    <select id="direction">
++      <option>All</option>
++      <option>Above</option>
++      <option>Below</option>
++    </select>
++    <p id="breach-status" role="status"></p>
++    <p id="sample-status" role="status"></p>
++    <table>
++      <thead><tr><th>Time</th><th>Latency</th><th>Direction</th><th>Chart</th></tr></thead>
++      <tbody id="breach-rows"></tbody>
++    </table>
++  </section>
+ </main>
+ <script src="/vendor/chart.umd.js"></script>
+ <script type="module" src="/app.mjs"></script>

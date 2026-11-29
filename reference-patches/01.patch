@@ -1,0 +1,145 @@
+diff --git a/workshop/latency/app.mjs b/workshop/latency/app.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..958128fa2e3285a0685e5c6b5c744426879f89f7
+--- /dev/null
++++ b/workshop/latency/app.mjs
+@@ -0,0 +1,45 @@
++import {bounds, targetBand} from './band.mjs';
++import {samples} from '/samples.mjs';
++
++const form = document.querySelector('#range-form');
++const low = document.querySelector('#low');
++const high = document.querySelector('#high');
++const status = document.querySelector('#range-status');
++const chart = new window.Chart(document.querySelector('#latency'), {
++    type: 'line',
++    plugins: [targetBand],
++    data: {
++        labels: samples.map((sample) => sample.time),
++        datasets: [{
++            label: 'Latency (ms)',
++            data: samples.map((sample) => sample.ms),
++            borderColor: '#2354bf',
++            pointRadius: 4,
++            tension: 0.17,
++        }],
++    },
++    options: {
++        animation: false,
++        maintainAspectRatio: false,
++        scales: {y: {min: 0, max: 320}},
++        plugins: {targetBand: {low: 80, high: 160}},
++    },
++});
++
++function showRange(range) {
++    Object.assign(chart.options.plugins.targetBand, range);
++    chart.update();
++    status.textContent = `Target range: ${range.low}–${range.high} ms.`;
++}
++
++form.addEventListener('submit', (event) => {
++    event.preventDefault();
++    const range = bounds(low.valueAsNumber, high.valueAsNumber);
++    if (!range) {
++        status.textContent = 'Enter a lower target that is below the upper target.';
++        return;
++    }
++    showRange(range);
++});
++
++showRange({low: 80, high: 160});
+diff --git a/workshop/latency/band.mjs b/workshop/latency/band.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd1f273e18ff80b69d00c755f85461605229fc45
+--- /dev/null
++++ b/workshop/latency/band.mjs
+@@ -0,0 +1,26 @@
++export function bounds(low, high) {
++    return Number.isFinite(low) && Number.isFinite(high) && low < high
++        ? {low, high}
++        : null;
++}
++
++export const targetBand = {
++    id: 'targetBand',
++    beforeDatasetsDraw(chart, _args, options) {
++        const range = bounds(options.low, options.high);
++        const y = chart.scales.y;
++        if (!range || !y) return;
++
++        const {ctx, chartArea: area} = chart;
++        const low = Math.min(area.bottom, Math.max(area.top, y.getPixelForValue(range.low)));
++        const high = Math.min(area.bottom, Math.max(area.top, y.getPixelForValue(range.high)));
++        const top = Math.min(low, high);
++        const height = Math.abs(high - low);
++        if (height === 0) return;
++
++        ctx.save();
++        ctx.fillStyle = options.fill ?? 'rgba(32, 177, 142, 0.18)';
++        ctx.fillRect(area.left, top, area.right - area.left, height);
++        ctx.restore();
++    },
++};
+diff --git a/workshop/latency/band.test.mjs b/workshop/latency/band.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..af917c721264b83ce990ca3bda503c753cf48cc9
+--- /dev/null
++++ b/workshop/latency/band.test.mjs
+@@ -0,0 +1,30 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {bounds, targetBand} from './band.mjs';
++
++test('requires two finite bounds in ascending order', () => {
++    assert.deepEqual(bounds(80, 160), {low: 80, high: 160});
++    assert.equal(bounds(160, 80), null);
++    assert.equal(bounds(3, 3), null);
++    assert.equal(bounds(NaN, 10), null);
++});
++
++test('draws clipped geometry without leaking the canvas style', () => {
++    const calls = [];
++    const ctx = {
++        save() { calls.push('save'); },
++        fillRect(...args) { calls.push(args); },
++        restore() { calls.push('restore'); },
++    };
++    const chart = {
++        ctx,
++        chartArea: {left: 20, right: 120, top: 10, bottom: 90},
++        scales: {y: {getPixelForValue: (value) => 100 - value}},
++    };
++    targetBand.beforeDatasetsDraw(chart, {}, {low: 20, high: 110});
++    assert.deepEqual(calls, ['save', [20, 10, 100, 70], 'restore']);
++    assert.equal(ctx.fillStyle, 'rgba(32, 177, 142, 0.18)');
++    calls.length = 0;
++    targetBand.beforeDatasetsDraw(chart, {}, {low: 110, high: 120});
++    assert.deepEqual(calls, []);
++});
+diff --git a/workshop/latency/index.html b/workshop/latency/index.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..e472da3b879cb7feb4124791dad062a7ee055f5e
+--- /dev/null
++++ b/workshop/latency/index.html
+@@ -0,0 +1,20 @@
++<!doctype html>
++<html lang="en">
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<title>Latency Review</title>
++<link rel="stylesheet" href="/latency.css">
++<main>
++  <h1>Latency Review</h1>
++  <p>Inspect response times against the agreed target range.</p>
++  <form id="range-form">
++    <label>Lower target (ms) <input id="low" type="number" value="80" required></label>
++    <label>Upper target (ms) <input id="high" type="number" value="160" required></label>
++    <button>Apply targets</button>
++  </form>
++  <p id="range-status" role="status"></p>
++  <div class="plot"><canvas id="latency" aria-label="Response time in milliseconds" role="img"></canvas></div>
++</main>
++<script src="/vendor/chart.umd.js"></script>
++<script type="module" src="/app.mjs"></script>
++</html>
