@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latency Review</title>
+<link rel="stylesheet" href="/latency.css">
+<main>
+    <h1>Latency Review</h1>
+    <p>Inspect response times against the agreed target range.</p>
+    <form id="range-form">
+        <lable>Lower target (ms) <input id="low" type="number" value="80" required></lable>
+        <lable>Upper target (ms) <input id="high" type="number" value="160" required></lable>
+        <button>Apply targets</button>
+    </form>
+    <p id="range-status" role="status"></p>
+    <div class="plot"><canvas id="latency" aria-label="Response time in milliseconds" role="img"></canvas></div>
+</main>
+<script src="/vendor/chart.umd.js"></script>
+<script type="module" src="/app.mjs"></script>
+
+</html>
