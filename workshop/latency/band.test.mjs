@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bounds, targetBand } from './band.mjs';
+import { bounds, breaches, targetBand } from './band.mjs';
 
 test('requires two finite bounds in ascending order', () => {
     assert.deepEqual(bounds(80, 160), { low: 80, high: 160 });
@@ -9,6 +9,29 @@ test('requires two finite bounds in ascending order', () => {
     assert.equal(bounds(Infinity, 10), null);
     assert.equal(bounds(-Infinity, 10), null);
     assert.equal(bounds(NaN, 10), null);
+});
+
+test('identifies samples that are outside the target range', () => {
+    const samples = [
+        { time: '2023-01-01T00:00:00Z', ms: 50, index: 0 },
+        { time: '2023-01-01T00:01:00Z', ms: 120, index: 1 },
+        { time: '2023-01-01T00:02:00Z', ms: 250, index: 2 },
+    ];
+    const range = { low: 80, high: 160 };
+    const result = breaches(samples, range);
+    assert.deepEqual(result, [
+        { time: '2023-01-01T00:00:00Z', ms: 50, index: 0, direction: 'Below' },
+        { time: '2023-01-01T00:02:00Z', ms: 250, index: 2, direction: 'Above' },
+    ]);
+});
+
+test('uses inclusive bounds and preserves the sample index', () => {
+    const samples = [70, 80, 160, 200, null].map((ms) => ({ms}));
+    assert.deepEqual(breaches(samples, {low: 80, high: 160}), [
+        {ms: 70, index: 0, direction: 'Below'},
+        {ms: 200, index: 3, direction: 'Above'},
+    ]);
+    assert.deepEqual(breaches(samples, {low: 160, high: 80}), []);
 });
 
 test('draws clipped geometry without leaking the canvas style', () => {

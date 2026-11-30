@@ -8,12 +8,35 @@
     <h1>Latency Review</h1>
     <p>Inspect response times against the agreed target range.</p>
     <form id="range-form">
-        <lable>Lower target (ms) <input id="low" type="number" value="80" required></lable>
-        <lable>Upper target (ms) <input id="high" type="number" value="160" required></lable>
+        <label>Lower target (ms) <input id="low" type="number" value="80" required></label>
+        <label>Upper target (ms) <input id="high" type="number" value="160" required></label>
         <button>Apply targets</button>
     </form>
     <p id="range-status" role="status"></p>
     <div class="plot"><canvas id="latency" aria-label="Response time in milliseconds" role="img"></canvas></div>
+
+    <section aria-labelledby="breach-title">
+        <h2 id="breach-title">Out-of-range samples</h2>
+        <label for="direction">Direction</label>
+        <select id="direction">
+            <option>All</option>
+            <option>Above</option>
+            <option>Below</option>
+        </select>
+        <p id="breach-status" role="status"></p>
+        <p id="sample-status" role="status"></p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Latency</th>
+                    <th>Direction</th>
+                    <th>Chart</th>
+                </tr>
+            </thead>
+            <tbody id="breach-rows"></tbody>
+        </table>
+    </section>
 </main>
 <script src="/vendor/chart.umd.js"></script>
 <script type="module" src="/app.mjs"></script>

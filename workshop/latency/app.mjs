@@ -1,4 +1,4 @@
-import { bounds, targetBand } from './band.mjs';
+import { bounds, breaches, targetBand } from './band.mjs';
 import { samples } from '/samples.mjs';
 
 const form = document.querySelector('#range-form');
@@ -26,10 +26,47 @@ const chart = new window.Chart(document.querySelector('#latency'), {
     },
 });
 
+const direction = document.querySelector('#direction');
+const rows = document.querySelector('#breach-rows');
+const breachStatus = document.querySelector('#breach-status');
+const sampleStatus = document.querySelector('#sample-status');
+let currentRange;
+
+function renderBreaches() {
+    const matches = breaches(samples, currentRange);
+    const visible = direction.value === 'All'
+        ? matches
+        : matches.filter((sample) => sample.direction === direction.value);
+
+    rows.replaceChildren();
+    breachStatus.textContent = `Showing ${visible.length} of ${matches.length} breaches.`;
+    sampleStatus.textContent = '';
+    chart.setActiveElements([]);
+    chart.update('none');
+    for (const sample of visible) {
+        const row = rows.insertRow();
+        row.insertCell().textContent = sample.time;
+        row.insertCell().textContent = `${sample.ms} ms`;
+        row.insertCell().textContent = sample.direction;
+        const button = document.createElement('button');
+        button.textContent = 'Highlight';
+        button.setAttribute('aria-label', `Highlight ${sample.time}`);
+        button.addEventListener('click', () => {
+            chart.setActiveElements([{ datasetIndex: 0, index: sample.index }]);
+            chart.update('none');
+            sampleStatus.textContent = `Selected ${sample.time}, ${sample.ms} ms.`;
+        });
+        row.insertCell().appendChild(button);
+    }
+}
+
+direction.addEventListener('change', renderBreaches);
+
 function showRange(range) {
     Object.assign(chart.options.plugins.targetBand, range);
-    chart.update();
-    status.textContent = `Target range: ${range.low} - ${range.high} ms.`;
+    status.textContent = `Target range: ${range.low} ms to ${range.high} ms.`;
+    currentRange = range;
+    renderBreaches();
 }
 
 form.addEventListener('submit', (event) => {
